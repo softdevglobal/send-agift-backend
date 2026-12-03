@@ -22,7 +22,7 @@ func NewShopsHandler(m *services.MarketplaceService) *ShopsHandler {
 
 // ListActiveShops returns only shops with status = 'active'.
 func (h *ShopsHandler) ListActiveShops(w http.ResponseWriter, r *http.Request) {
-	items, err := h.marketplace.ListActiveShops(r.Context())
+	items, err := h.marketplace.ListActiveShops(r.Context(), viewerCustomerID(r))
 	if err != nil {
 		log.Printf("list active shops error: %v", err)
 		utils.Error(w, http.StatusInternalServerError, "could not list shops")

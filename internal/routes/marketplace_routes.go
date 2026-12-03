@@ -4,6 +4,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"myapp/internal/handlers"
+	"myapp/internal/middleware"
 )
 
 // RegisterMarketplaceRoutes mounts customer-facing, read-only marketplace browsing routes.
@@ -17,8 +18,11 @@ import (
 //
 // The matching reel feeds (/shops/{shopId}/reels, /products/{productId}/reels)
 // are registered in RegisterReelRoutes.
-func RegisterMarketplaceRoutes(r chi.Router, shops *handlers.ShopsHandler) {
-	r.Get("/shops", shops.ListActiveShops)
+//
+// A signed-in customer's token is read when present, so shops of sellers
+// they blocked are left out of /shops.
+func RegisterMarketplaceRoutes(r chi.Router, shops *handlers.ShopsHandler, jwtSecret string) {
+	r.With(middleware.OptionalCustomerOrGuest(jwtSecret, false)).Get("/shops", shops.ListActiveShops)
 	r.Get("/shops/{shopId}", shops.GetShop)
 	r.Get("/shops/{shopId}/products", shops.ListShopProducts)
 	r.Get("/products/{productId}", shops.GetProduct)

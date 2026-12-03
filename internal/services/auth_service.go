@@ -17,6 +17,10 @@ var (
 	ErrInvalidInput           = errors.New("invalid input")
 	ErrInvalidCredentials     = errors.New("invalid email or password")
 	ErrPasswordChangeRequired = errors.New("this account was made for a gift. Sign in with a code sent to your email, then choose a password")
+	// ErrCustomerSuspended: the team suspended the account for breaking the
+	// content rules. Told only after the right password, or to someone a
+	// sign-in provider proved owns the email.
+	ErrCustomerSuspended = errors.New("this account is suspended for breaking SendAGift's community rules. Contact support if you think this is a mistake")
 )
 
 // Authservice handles authentication for admins, customers and sellers
@@ -154,6 +158,12 @@ func (s *AuthService) Login(ctx context.Context, in LoginInput) (*LoginResult, e
 		}
 	} else if !errors.Is(err, repository.ErrCustomerNotFound) {
 		return nil, err // return an error if the customer is not found
+	} else if suspended, err := s.customers.GetSuspendedByEmail(ctx, email); err == nil {
+		if utils.CheckPassword(in.Password, suspended.PasswordHash) {
+			return nil, ErrCustomerSuspended
+		}
+	} else if !errors.Is(err, repository.ErrCustomerNotFound) {
+		return nil, err
 	}
 	// check if the seller exists, including a suspended account
 	if seller, err := s.sellers.GetByEmailAny(ctx, email); err == nil {

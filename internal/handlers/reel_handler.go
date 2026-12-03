@@ -176,6 +176,7 @@ func (h *ReelHandler) writeFeed(w http.ResponseWriter, r *http.Request, shopID, 
 		Scope:     q.Get("scope"),
 		Cursor:    q.Get("cursor"),
 		Limit:     limit,
+		Viewer:    viewerCustomerID(r),
 	})
 	if err != nil {
 		h.writeError(w, err, "could not list reels")
@@ -187,7 +188,7 @@ func (h *ReelHandler) writeFeed(w http.ResponseWriter, r *http.Request, shopID, 
 // GetPublic handles GET /reels/{id}. Published public reel, counts a view.
 func (h *ReelHandler) GetPublic(w http.ResponseWriter, r *http.Request) {
 	reelID := chi.URLParam(r, "id")
-	details, err := h.reels.GetPublic(r.Context(), reelID)
+	details, err := h.reels.GetPublic(r.Context(), reelID, viewerCustomerID(r))
 	if err != nil {
 		h.writeError(w, err, "could not get reel")
 		return
@@ -212,8 +213,22 @@ func (h *ReelHandler) writeError(w http.ResponseWriter, err error, fallback stri
 		utils.Error(w, http.StatusNotFound, "product not found")
 	case errors.Is(err, services.ErrReelNotFound):
 		utils.Error(w, http.StatusNotFound, "reel not found")
+	case errors.Is(err, services.ErrReelRemoved):
+		utils.Error(w, http.StatusForbidden, "SendAGift removed this reel because it broke our content rules. Contact support if you think this is a mistake.")
+	case errors.Is(err, services.ErrObjectionableContent):
+		utils.Error(w, http.StatusUnprocessableEntity, services.ObjectionableContentMessage)
 	default:
 		log.Printf("reel handler error: %v", err)
 		utils.Error(w, http.StatusInternalServerError, fallback)
 	}
+}
+
+// viewerCustomerID is the signed-in customer on a public route that reads an
+// optional token; empty for guests.
+func viewerCustomerID(r *http.Request) string {
+	if role, _ := r.Context().Value(middleware.RoleContextKey).(string); role != "customer" {
+		return ""
+	}
+	id, _ := r.Context().Value(middleware.UserIDContextKey).(string)
+	return id
 }

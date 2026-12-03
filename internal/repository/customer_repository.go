@@ -63,6 +63,24 @@ func (r *CustomerRepository) DropStateOutsideCountry(ctx context.Context, custom
 	return err
 }
 
+// GetSuspendedByEmail finds a customer the team suspended, so sign-in can
+// say so instead of "wrong password".
+func (r *CustomerRepository) GetSuspendedByEmail(ctx context.Context, email string) (*models.Customer, error) {
+	c := &models.Customer{}
+	err := r.db.QueryRow(ctx, `
+		select id, email, password_hash, status
+		from customer.customers
+		where email = $1 and deleted_at is null and status = 'suspended'`, email,
+	).Scan(&c.ID, &c.Email, &c.PasswordHash, &c.Status)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrCustomerNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	return c, nil
+}
+
 func (r *CustomerRepository) GetByEmail(ctx context.Context, email string) (*models.Customer, error) {
 	c := &models.Customer{}
 	err := r.db.QueryRow(ctx, `

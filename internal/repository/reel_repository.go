@@ -49,6 +49,8 @@ type ReelFeedQuery struct {
 	Limit             int
 	CursorPublishedAt *time.Time
 	CursorID          *uuid.UUID
+	// Viewer, when set, is a customer whose blocked sellers are left out.
+	Viewer *uuid.UUID
 }
 
 // Create inserts the media assets, the reel, and the ordered reel_media links in one transaction.
@@ -322,10 +324,14 @@ func (r *ReelRepository) ListPublicFeed(ctx context.Context, q ReelFeedQuery) ([
 		        $4::timestamptz is null
 		        or (r.published_at, r.id) < ($4::timestamptz, $5::uuid)
 		      )
+		  and ($7::uuid is null or not exists (
+		        select 1 from moderation.blocks b
+		        where b.blocker_type = 'customer' and b.blocker_id = $7::uuid
+		          and b.blocked_type = 'seller' and b.blocked_id = r.seller_id::text))
 		order by r.published_at desc, r.id desc
 		limit $6`,
 		nullableUUID(q.ShopID), nullableUUID(q.ProductID), q.Scope,
-		q.CursorPublishedAt, q.CursorID, q.Limit,
+		q.CursorPublishedAt, q.CursorID, q.Limit, q.Viewer,
 	)
 }
 

@@ -17,6 +17,9 @@ var (
 	ErrCommentNotFound        = errors.New("comment not found")
 	ErrReelLikeNotFound       = errors.New("like not found")
 	ErrReelNotPublicSocial    = errors.New("reel not public")
+	// ErrSignInToComment: guests can like, but must sign in to comment, so
+	// every comment has an account behind it that can be blocked or suspended.
+	ErrSignInToComment = errors.New("sign in to comment")
 )
 
 const (
@@ -193,6 +196,9 @@ type CommentInput struct {
 
 // CreateComment posts a comment as customer or guest on a public reel.
 func (s *ReelSocialService) CreateComment(ctx context.Context, reelID string, actor SocialActor, in CommentInput) (*models.ReelCommentView, error) {
+	if actor.CustomerID == "" {
+		return nil, ErrSignInToComment
+	}
 	id, err := actor.toIdentity()
 	if err != nil {
 		return nil, err
@@ -200,6 +206,9 @@ func (s *ReelSocialService) CreateComment(ctx context.Context, reelID string, ac
 	body := strings.TrimSpace(in.Body)
 	if body == "" || len(body) > maxCommentBodyLen {
 		return nil, ErrInvalidComment
+	}
+	if err := checkText(&body, in.DisplayName); err != nil {
+		return nil, err
 	}
 	if err := s.social.EnsurePublicReel(ctx, reelID); err != nil {
 		if errors.Is(err, repository.ErrReelNotPublic) {
@@ -256,6 +265,9 @@ func (s *ReelSocialService) UpdateComment(ctx context.Context, reelID, commentID
 	if body == "" || len(body) > maxCommentBodyLen {
 		return nil, ErrInvalidComment
 	}
+	if err := checkText(&body); err != nil {
+		return nil, err
+	}
 
 	existing, err := s.social.GetCommentByID(ctx, commentID)
 	if err != nil {
@@ -306,7 +318,8 @@ func (s *ReelSocialService) DeleteComment(ctx context.Context, reelID, commentID
 }
 
 // ListComments returns a public page of comments (no auth required).
-func (s *ReelSocialService) ListComments(ctx context.Context, reelID, cursor string, limit int) (*models.ReelCommentList, error) {
+// viewerCustomerID, when set, leaves out comments by people they blocked.
+func (s *ReelSocialService) ListComments(ctx context.Context, reelID, cursor string, limit int, viewerCustomerID string) (*models.ReelCommentList, error) {
 	if err := s.social.EnsurePublicReel(ctx, reelID); err != nil {
 		if errors.Is(err, repository.ErrReelNotPublic) {
 			return nil, ErrReelNotPublicSocial
@@ -324,7 +337,7 @@ func (s *ReelSocialService) ListComments(ctx context.Context, reelID, cursor str
 		return nil, ErrInvalidCursor
 	}
 
-	rows, err := s.social.ListComments(ctx, reelID, limit+1, cur)
+	rows, err := s.social.ListComments(ctx, reelID, limit+1, cur, ViewerID(viewerCustomerID))
 	if err != nil {
 		return nil, err
 	}
@@ -356,4 +369,17 @@ func anonDisplayName(in *string) *string {
 		}
 	}
 	return &name
+}
+
+// ViewerID parses the signed-in customer's id for block filters; nil when
+// there is none.
+func ViewerID(customerID string) *uuid.UUID {
+	if customerID == "" {
+		return nil
+	}
+	id, err := uuid.Parse(customerID)
+	if err != nil {
+		return nil
+	}
+	return &id
 }

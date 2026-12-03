@@ -19,6 +19,9 @@ var (
 	ErrInvalidProduct    = errors.New("invalid product")
 	ErrInventoryNotFound = errors.New("inventory not found")
 	ErrInvalidInventory  = errors.New("invalid inventory")
+	// ErrProductRemoved: the team took the product down; the seller cannot
+	// edit or republish it.
+	ErrProductRemoved = errors.New("product removed by SendAGift")
 )
 
 // maxProductMediaItems caps gallery size (images + videos) on one product.
@@ -170,6 +173,9 @@ func (s *ProductService) Update(ctx context.Context, sellerID, productID string,
 		}
 		return nil, err
 	}
+	if existing.Status == "removed" {
+		return nil, ErrProductRemoved
+	}
 	if err := s.requireShopCurrency(ctx, sellerID, existing.ShopID.String(), in.Currency); err != nil {
 		return nil, err
 	}
@@ -290,6 +296,9 @@ func (s *ProductService) buildProduct(id uuid.UUID, in ProductInput, assets []mo
 
 	if in.Name == "" || in.Currency == "" {
 		return nil, ErrInvalidProduct
+	}
+	if err := checkText(&in.Name, in.Description); err != nil {
+		return nil, err
 	}
 	if in.PriceAmount < 0 || in.PrepMinutes < 0 {
 		return nil, ErrInvalidProduct

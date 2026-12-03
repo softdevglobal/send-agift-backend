@@ -140,8 +140,22 @@ func (r *ReelSocialRepository) ListRecentLikersForReels(ctx context.Context, ree
 	return out, rows.Err()
 }
 
+// commentAudienceFilter leaves out comments by suspended customers and,
+// when $viewer is set, by anyone that customer blocked. It expects the
+// comment as c and its customer as cu.
+func commentAudienceFilter(viewerParam string) string {
+	return `
+		  and (c.customer_id is null or cu.status is distinct from 'suspended')
+		  and (` + viewerParam + `::uuid is null or not exists (
+		        select 1 from moderation.blocks b
+		        where b.blocker_type = 'customer' and b.blocker_id = ` + viewerParam + `::uuid
+		          and ((b.blocked_type = 'customer' and b.blocked_id = c.customer_id::text)
+		            or (b.blocked_type = 'guest' and b.blocked_id = c.guest_token))))`
+}
+
 // ListVisibleCommentsForReels returns all visible comments for the given reels (newest first).
-func (r *ReelSocialRepository) ListVisibleCommentsForReels(ctx context.Context, reelIDs []string) (map[uuid.UUID][]models.ReelComment, error) {
+// viewer, when set, is the signed-in customer whose blocks apply.
+func (r *ReelSocialRepository) ListVisibleCommentsForReels(ctx context.Context, reelIDs []string, viewer *uuid.UUID) (map[uuid.UUID][]models.ReelComment, error) {
 	out := make(map[uuid.UUID][]models.ReelComment, len(reelIDs))
 	if len(reelIDs) == 0 {
 		return out, nil
@@ -153,8 +167,8 @@ func (r *ReelSocialRepository) ListVisibleCommentsForReels(ctx context.Context, 
 		from social.reel_comments c
 		left join customer.customers cu on cu.id = c.customer_id
 		where c.reel_id = any($1::uuid[])
-		  and c.status = 'visible'
-		order by c.created_at desc, c.id desc`, reelIDs)
+		  and c.status = 'visible'`+commentAudienceFilter("$2")+`
+		order by c.created_at desc, c.id desc`, reelIDs, viewer)
 	if err != nil {
 		return nil, err
 	}
@@ -365,7 +379,8 @@ type CommentCursor struct {
 }
 
 // ListComments returns visible comments newest first, optionally joining customer display_name.
-func (r *ReelSocialRepository) ListComments(ctx context.Context, reelID string, limit int, cursor *CommentCursor) ([]models.ReelComment, error) {
+// viewer, when set, is the signed-in customer whose blocks apply.
+func (r *ReelSocialRepository) ListComments(ctx context.Context, reelID string, limit int, cursor *CommentCursor, viewer *uuid.UUID) ([]models.ReelComment, error) {
 	if limit <= 0 {
 		limit = 20
 	}
@@ -381,7 +396,7 @@ func (r *ReelSocialRepository) ListComments(ctx context.Context, reelID string, 
 		  and (
 		    $2::timestamptz is null
 		    or (c.created_at, c.id) < ($2::timestamptz, $3::uuid)
-		  )
+		  )`+commentAudienceFilter("$5")+`
 		order by c.created_at desc, c.id desc
 		limit $4`,
 		reelID,
@@ -398,6 +413,7 @@ func (r *ReelSocialRepository) ListComments(ctx context.Context, reelID string, 
 			return cursor.ID
 		}(),
 		limit,
+		viewer,
 	)
 	if err != nil {
 		return nil, err

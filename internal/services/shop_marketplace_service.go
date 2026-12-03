@@ -5,6 +5,8 @@ import (
 	"errors"
 	"strings"
 
+	"github.com/google/uuid"
+
 	"myapp/internal/models"
 	"myapp/internal/repository"
 )
@@ -18,7 +20,17 @@ var (
 type MarketplaceService struct {
 	sellers  *repository.SellerRepository
 	products *repository.ProductRepository
+	blocks   BlockedSellerLookup
 }
+
+// BlockedSellerLookup lists the sellers a customer blocked.
+type BlockedSellerLookup interface {
+	BlockedSellers(ctx context.Context, customerID string) (map[uuid.UUID]bool, error)
+}
+
+// UseBlocks leaves blocked sellers' shops out of a customer's shop list, which
+// is where the app's whole catalog comes from.
+func (s *MarketplaceService) UseBlocks(b BlockedSellerLookup) { s.blocks = b }
 
 func NewMarketplaceService(
 	sellers *repository.SellerRepository,
@@ -30,8 +42,24 @@ func NewMarketplaceService(
 	}
 }
 
-func (s *MarketplaceService) ListActiveShops(ctx context.Context) ([]models.Shop, error) {
-	return s.sellers.ListActiveShops(ctx)
+// ListActiveShops lists active shops. viewerCustomerID, when set, leaves out
+// shops of sellers that customer blocked.
+func (s *MarketplaceService) ListActiveShops(ctx context.Context, viewerCustomerID string) ([]models.Shop, error) {
+	shops, err := s.sellers.ListActiveShops(ctx)
+	if err != nil || viewerCustomerID == "" || s.blocks == nil {
+		return shops, err
+	}
+	blocked, err := s.blocks.BlockedSellers(ctx, viewerCustomerID)
+	if err != nil || len(blocked) == 0 {
+		return shops, err
+	}
+	kept := make([]models.Shop, 0, len(shops))
+	for _, shop := range shops {
+		if !blocked[shop.SellerID] {
+			kept = append(kept, shop)
+		}
+	}
+	return kept, nil
 }
 
 // GetActiveShop returns one active shop for a public shop page.

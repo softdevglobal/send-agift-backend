@@ -114,6 +114,10 @@ func (h *ProductHandler) UpdateInventory(w http.ResponseWriter, r *http.Request)
 
 func (h *ProductHandler) writeError(w http.ResponseWriter, err error, fallback string) {
 	switch {
+	case errors.Is(err, services.ErrProductRemoved):
+		utils.Error(w, http.StatusForbidden, "SendAGift removed this product because it broke our content rules. Contact support if you think this is a mistake.")
+	case errors.Is(err, services.ErrObjectionableContent):
+		utils.Error(w, http.StatusUnprocessableEntity, services.ObjectionableContentMessage)
 	case errors.Is(err, services.ErrInvalidProduct):
 		utils.Error(w, http.StatusBadRequest, "name, currency required; status draft|published|paused|rejected; visibility personal|corporate|both; amounts >= 0; media max 12 image/video files with object_path+mime_type")
 	case errors.Is(err, services.ErrInvalidCurrency):

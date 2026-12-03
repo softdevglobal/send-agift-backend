@@ -34,10 +34,13 @@ import (
 //	PUT    /sellers/me/reels/{id}
 //	DELETE /sellers/me/reels/{id}
 func RegisterReelRoutes(r chi.Router, reels *handlers.ReelHandler, jwtSecret string, sellerActive func(http.Handler) http.Handler) {
-	r.Get("/reels", reels.Feed)
-	r.Get("/reels/{id}", reels.GetPublic)
-	r.Get("/shops/{shopId}/reels", reels.FeedByShop)
-	r.Get("/products/{productId}/reels", reels.FeedByProduct)
+	// Public, but a signed-in customer's token is read when present, so
+	// reels of sellers and comments of people they blocked are left out.
+	viewer := middleware.OptionalCustomerOrGuest(jwtSecret, false)
+	r.With(viewer).Get("/reels", reels.Feed)
+	r.With(viewer).Get("/reels/{id}", reels.GetPublic)
+	r.With(viewer).Get("/shops/{shopId}/reels", reels.FeedByShop)
+	r.With(viewer).Get("/products/{productId}/reels", reels.FeedByProduct)
 
 	r.Group(func(r chi.Router) {
 		r.Use(middleware.RequireAuth(jwtSecret))

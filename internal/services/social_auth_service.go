@@ -150,6 +150,9 @@ func (s *SocialAuthService) SignIn(ctx context.Context, in SocialSignInInput) (*
 		if err == nil && customer.Status == "active" {
 			return s.signedIn(customer)
 		}
+		if err == nil && customer.Status == "suspended" {
+			return nil, ErrCustomerSuspended
+		}
 	} else if !errors.Is(err, repository.ErrSocialIdentityNotFound) {
 		return nil, err
 	}
@@ -173,6 +176,12 @@ func (s *SocialAuthService) SignIn(ctx context.Context, in SocialSignInInput) (*
 		return s.signedIn(existing)
 	}
 	if !errors.Is(err, repository.ErrCustomerNotFound) {
+		return nil, err
+	}
+	// The provider proved this person owns the email, so a suspension can be named.
+	if _, err := s.customers.GetSuspendedByEmail(ctx, profile.Email); err == nil {
+		return nil, ErrCustomerSuspended
+	} else if !errors.Is(err, repository.ErrCustomerNotFound) {
 		return nil, err
 	}
 	if used, err := s.customers.EmailUsedByStaffOrSeller(ctx, profile.Email); err != nil {

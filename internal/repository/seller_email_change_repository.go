@@ -220,12 +220,14 @@ type SessionRepository struct{ db *pgxpool.Pool }
 func NewSessionRepository(db *pgxpool.Pool) *SessionRepository { return &SessionRepository{db: db} }
 
 // SessionsValidAfter returns the zero time when no cut-off is set or the role
-// has none.
+// has none. A customer who is no longer active (suspended by the team, or
+// deleted) gets "now", so every token they hold stops working at once.
 func (r *SessionRepository) SessionsValidAfter(ctx context.Context, role, id string) (time.Time, error) {
 	var query string
 	switch role {
 	case "customer":
-		query = `select sessions_valid_after from customer.customers where id = $1`
+		query = `select case when status = 'active' then sessions_valid_after else now() end
+			from customer.customers where id = $1`
 	case "seller":
 		query = `select sessions_valid_after from seller.sellers where id = $1`
 	default:
