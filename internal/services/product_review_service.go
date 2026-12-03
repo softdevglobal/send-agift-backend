@@ -95,11 +95,16 @@ type ReviewListFilter struct {
 	Status     string
 	Cursor     string
 	Limit      int
+	// public applies the block and suspension filters (ListPublic only).
+	public bool
 }
 
 // Create creates a verified-purchase review for a delivered order line.
 func (s *ProductReviewService) Create(ctx context.Context, customerID, orderItemID string, in CreateReviewInput) (*models.ProductReviewDetails, error) {
 	if err := validateRatings(in.Rating, in.ProductQualityRating, in.ShippingRating, in.SellerServiceRating); err != nil {
+		return nil, err
+	}
+	if err := checkText(in.Title, in.Body); err != nil {
 		return nil, err
 	}
 
@@ -154,6 +159,9 @@ func (s *ProductReviewService) Create(ctx context.Context, customerID, orderItem
 // Update edits a customer's own review.
 func (s *ProductReviewService) Update(ctx context.Context, customerID, reviewID string, in UpdateReviewInput) (*models.ProductReviewDetails, error) {
 	if err := validateRatings(in.Rating, in.ProductQualityRating, in.ShippingRating, in.SellerServiceRating); err != nil {
+		return nil, err
+	}
+	if err := checkText(in.Title, in.Body); err != nil {
 		return nil, err
 	}
 
@@ -250,9 +258,11 @@ func (s *ProductReviewService) GetPublic(ctx context.Context, reviewID, viewerCu
 	return details, nil
 }
 
-// ListPublic returns published reviews for a product or shop.
+// ListPublic returns published reviews for a product or shop, leaving out
+// suspended customers' reviews and those of anyone the viewer blocked.
 func (s *ProductReviewService) ListPublic(ctx context.Context, f ReviewListFilter, viewerCustomerID string) (*models.ProductReviewList, error) {
 	f.Status = "published"
+	f.public = true
 	return s.list(ctx, f, viewerCustomerID)
 }
 
@@ -288,6 +298,9 @@ func (s *ProductReviewService) ReplyAsSeller(ctx context.Context, sellerID, revi
 	reply := strings.TrimSpace(in.SellerReply)
 	if reply == "" || len(reply) > 2000 {
 		return nil, ErrInvalidProductReview
+	}
+	if err := checkText(&reply); err != nil {
+		return nil, err
 	}
 	details, err := s.reviews.SetSellerReply(ctx, sellerID, reviewID, &reply)
 	if err != nil {
@@ -354,6 +367,10 @@ func (s *ProductReviewService) list(ctx context.Context, f ReviewListFilter, vie
 		CustomerID: strings.TrimSpace(f.CustomerID),
 		Status:     f.Status,
 		Limit:      limit + 1, // fetch one extra to detect next page
+		Public:     f.public,
+	}
+	if f.public {
+		q.Viewer = ViewerID(viewerCustomerID)
 	}
 
 	if cursor := strings.TrimSpace(f.Cursor); cursor != "" {

@@ -196,6 +196,10 @@ func (h *MessagingHandler) writeError(w http.ResponseWriter, err error, fallback
 	case errors.Is(err, services.ErrSupportUserNotFound):
 		// Counterpart customer/seller missing, or no active admin to assign a ticket to
 		utils.Error(w, http.StatusNotFound, "customer, seller, or admin not found")
+	case errors.Is(err, services.ErrChatBlocked):
+		utils.Error(w, http.StatusForbidden, "Messages can't be sent here because one of you blocked the other.")
+	case errors.Is(err, services.ErrObjectionableContent):
+		utils.Error(w, http.StatusUnprocessableEntity, services.ObjectionableContentMessage)
 	case errors.Is(err, services.ErrConversationNotFound), errors.Is(err, services.ErrNotParticipant):
 		// Hide "exists but you're not in it" vs "doesn't exist". Both look like 404
 		utils.Error(w, http.StatusNotFound, "conversation not found")

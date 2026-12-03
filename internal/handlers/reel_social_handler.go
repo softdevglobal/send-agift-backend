@@ -123,7 +123,8 @@ func (h *ReelSocialHandler) ListComments(w http.ResponseWriter, r *http.Request)
 		}
 		limit = n
 	}
-	list, err := h.social.ListComments(r.Context(), reelID, r.URL.Query().Get("cursor"), limit)
+	viewer, _ := r.Context().Value(middleware.UserIDContextKey).(string)
+	list, err := h.social.ListComments(r.Context(), reelID, r.URL.Query().Get("cursor"), limit, viewer)
 	if err != nil {
 		h.writeError(w, err, "could not list comments")
 		return
@@ -178,6 +179,10 @@ func (h *ReelSocialHandler) DeleteComment(w http.ResponseWriter, r *http.Request
 
 func (h *ReelSocialHandler) writeError(w http.ResponseWriter, err error, fallback string) {
 	switch {
+	case errors.Is(err, services.ErrSignInToComment):
+		utils.Error(w, http.StatusUnauthorized, "sign in to comment")
+	case errors.Is(err, services.ErrObjectionableContent):
+		utils.Error(w, http.StatusUnprocessableEntity, services.ObjectionableContentMessage)
 	case errors.Is(err, services.ErrSocialIdentityRequired):
 		utils.Error(w, http.StatusUnauthorized, "provide customer Bearer token or X-Guest-Token")
 	case errors.Is(err, services.ErrInvalidComment):

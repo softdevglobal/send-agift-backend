@@ -58,6 +58,8 @@ func (h *SocialAuthHandler) writeError(w http.ResponseWriter, err error) {
 		writeCodedError(w, http.StatusUnauthorized, "invalid_token", err.Error())
 	case errors.Is(err, services.ErrSocialSignupExpired):
 		writeCodedError(w, http.StatusUnauthorized, "signup_expired", err.Error())
+	case errors.Is(err, services.ErrCustomerSuspended):
+		writeCodedError(w, http.StatusForbidden, "account_suspended", err.Error())
 	case errors.Is(err, services.ErrSocialNoEmail):
 		writeCodedError(w, http.StatusUnprocessableEntity, "no_email", err.Error())
 	case errors.Is(err, services.ErrSocialEmailInUse):

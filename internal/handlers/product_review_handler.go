@@ -263,6 +263,8 @@ func (h *ProductReviewHandler) writeError(w http.ResponseWriter, err error, fall
 		utils.Error(w, http.StatusNotFound, "vote not found")
 	case errors.Is(err, services.ErrProductReviewForbidden):
 		utils.Error(w, http.StatusForbidden, "forbidden")
+	case errors.Is(err, services.ErrObjectionableContent):
+		utils.Error(w, http.StatusUnprocessableEntity, services.ObjectionableContentMessage)
 	default:
 		log.Printf("product review handler error: %v", err)
 		utils.Error(w, http.StatusInternalServerError, fallback)

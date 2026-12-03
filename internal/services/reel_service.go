@@ -21,6 +21,8 @@ var (
 	ErrReelProduct      = errors.New("product does not belong to this shop")
 	ErrInvalidCursor    = errors.New("invalid cursor")
 	ErrInvalidReelScope = errors.New("invalid reel scope")
+	// ErrReelRemoved: the team took the reel down; the seller cannot bring it back.
+	ErrReelRemoved = errors.New("reel removed by SendAGift")
 )
 
 // maxReelMediaItems caps how many files one reel can carry (1 video, or a photo carousel).
@@ -112,6 +114,9 @@ func (s *ReelService) create(
 	if len(in.Media) == 0 {
 		return nil, ErrInvalidReel
 	}
+	if err := checkText(in.Caption); err != nil {
+		return nil, err
+	}
 	sid, err := uuid.Parse(sellerID)
 	if err != nil {
 		return nil, ErrInvalidReel
@@ -153,6 +158,12 @@ func (s *ReelService) Update(ctx context.Context, sellerID, reelID string, in Re
 		if errors.Is(err, repository.ErrReelNotFound) {
 			return nil, ErrReelNotFound
 		}
+		return nil, err
+	}
+	if existing.Status == "removed" {
+		return nil, ErrReelRemoved
+	}
+	if err := checkText(in.Caption); err != nil {
 		return nil, err
 	}
 
@@ -255,7 +266,8 @@ func (s *ReelService) ListByProduct(ctx context.Context, sellerID, productID str
 }
 
 // GetPublic returns a published public reel and counts the view (customer view).
-func (s *ReelService) GetPublic(ctx context.Context, reelID string) (*models.ReelDetails, error) {
+// viewerCustomerID, when set, leaves out comments by people they blocked.
+func (s *ReelService) GetPublic(ctx context.Context, reelID, viewerCustomerID string) (*models.ReelDetails, error) {
 	details, err := s.reels.GetPublicByID(ctx, reelID)
 	if err != nil {
 		if errors.Is(err, repository.ErrReelNotFound) {
@@ -268,7 +280,7 @@ func (s *ReelService) GetPublic(ctx context.Context, reelID string) (*models.Ree
 	}
 	details.ViewCount++
 	page := []models.ReelDetails{*details}
-	if err := s.attachSocial(ctx, page); err != nil {
+	if err := s.attachSocial(ctx, page, ViewerID(viewerCustomerID)); err != nil {
 		return nil, err
 	}
 	*details = page[0]
@@ -283,6 +295,9 @@ type ReelFeedFilter struct {
 	Scope     string
 	Cursor    string
 	Limit     int
+	// Viewer is the signed-in customer, whose blocked sellers' reels and
+	// blocked people's comments are left out.
+	Viewer string
 }
 
 // Feed returns a page of published public reels, newest first.
@@ -307,6 +322,7 @@ func (s *ReelService) Feed(ctx context.Context, f ReelFeedFilter) (*models.ReelF
 		ProductID: strings.TrimSpace(f.ProductID),
 		Scope:     scope,
 		Limit:     limit + 1, // fetch one extra to detect another page
+		Viewer:    ViewerID(f.Viewer),
 	}
 	cursor := f.Cursor
 	if strings.TrimSpace(cursor) != "" {
@@ -332,14 +348,14 @@ func (s *ReelService) Feed(ctx context.Context, f ReelFeedFilter) (*models.ReelF
 			feed.NextCursor = &next
 		}
 	}
-	if err := s.attachSocial(ctx, feed.Items); err != nil {
+	if err := s.attachSocial(ctx, feed.Items, q.Viewer); err != nil {
 		return nil, err
 	}
 	return feed, nil
 }
 
 // attachSocial adds latest 3 likers + all visible comments onto public reel payloads.
-func (s *ReelService) attachSocial(ctx context.Context, items []models.ReelDetails) error {
+func (s *ReelService) attachSocial(ctx context.Context, items []models.ReelDetails, viewer *uuid.UUID) error {
 	if s.social == nil || len(items) == 0 {
 		for i := range items {
 			if items[i].RecentLikers == nil {
@@ -361,7 +377,7 @@ func (s *ReelService) attachSocial(ctx context.Context, items []models.ReelDetai
 	if err != nil {
 		return err
 	}
-	commentsByReel, err := s.social.ListVisibleCommentsForReels(ctx, ids)
+	commentsByReel, err := s.social.ListVisibleCommentsForReels(ctx, ids, viewer)
 	if err != nil {
 		return err
 	}

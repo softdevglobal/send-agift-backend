@@ -23,13 +23,14 @@ import (
 // Comments:
 //
 //	GET    /reels/{id}/comments             . Public list
-//	POST   /reels/{id}/comments             . Create (JWT or guest)
+//	POST   /reels/{id}/comments             . Create (customer JWT; guests sign in first)
 //	PUT    /reels/{id}/comments/{commentId} . Edit own
 //	DELETE /reels/{id}/comments/{commentId} . Delete own
 func RegisterReelSocialRoutes(r chi.Router, social *handlers.ReelSocialHandler, jwtSecret string) {
 	// Fully public. No auth required (recent_likers + like_count).
 	r.Get("/reels/{id}/likes", social.GetLikes)
-	r.Get("/reels/{id}/comments", social.ListComments)
+	// Comments by people the signed-in customer blocked are left out.
+	r.With(middleware.OptionalCustomerOrGuest(jwtSecret, false)).Get("/reels/{id}/comments", social.ListComments)
 
 	// Writes + liked_by_me need customer JWT or guest token (same paths).
 	r.Group(func(r chi.Router) {

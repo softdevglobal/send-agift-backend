@@ -53,6 +53,10 @@ type ProductReviewListQuery struct {
 	Limit           int
 	CursorCreatedAt *time.Time
 	CursorID        *uuid.UUID
+	// Public leaves out reviews by suspended customers.
+	Public bool
+	// Viewer, when set, is a customer whose blocked reviewers are left out.
+	Viewer *uuid.UUID
 }
 
 // Create inserts the review and optional media assets in one transaction.
@@ -307,6 +311,13 @@ func (r *ProductReviewRepository) List(ctx context.Context, q ProductReviewListQ
 			$6::timestamptz is null
 			or (r.created_at, r.id) < ($6::timestamptz, $7::uuid)
 		  )
+		  and (not $9::bool or not exists (
+			select 1 from customer.customers cu
+			where cu.id = r.customer_id and cu.status = 'suspended'))
+		  and ($10::uuid is null or not exists (
+			select 1 from moderation.blocks b
+			where b.blocker_type = 'customer' and b.blocker_id = $10::uuid
+			  and b.blocked_type = 'customer' and b.blocked_id = r.customer_id::text))
 		order by r.created_at desc, r.id desc
 		limit $8`,
 		nullableUUID(q.ProductID),
@@ -317,6 +328,8 @@ func (r *ProductReviewRepository) List(ctx context.Context, q ProductReviewListQ
 		q.CursorCreatedAt,
 		q.CursorID,
 		limit,
+		q.Public,
+		q.Viewer,
 	)
 	if err != nil {
 		return nil, err

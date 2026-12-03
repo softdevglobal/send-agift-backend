@@ -128,6 +128,8 @@ func New(
 	freeGifts *handlers.FreeGiftHandler,
 	// Handler instance that manages memberships and competition points
 	competitionPoints *handlers.CompetitionPointsHandler,
+	// Handler for reporting and blocking, and the admin report queue
+	moderation *handlers.ModerationHandler,
 	// Secret key used to sign and verify JWT tokens
 	jwtSecret string,
 	// Returns an http.Handler interface that can be used by the server
@@ -196,7 +198,7 @@ func New(
 	// For example: /api/v1/login, /api/v1/users, etc.
 	r.Route("/api/v1", func(r chi.Router) {
 		// Public marketplace browsing (no JWT required)
-		RegisterMarketplaceRoutes(r, shops)
+		RegisterMarketplaceRoutes(r, shops, jwtSecret)
 
 		// Register admin routes (without authentication required)
 		// Example: POST /api/v1/admin/register (create first admin)
@@ -283,6 +285,10 @@ func New(
 		// Memberships and their admin controls
 		// Example: GET /api/v1/customers/me/membership
 		RegisterCompetitionPointsRoutes(r, competitionPoints, jwtSecret)
+
+		// Reporting and blocking content, and the admin report queue
+		// Example: POST /api/v1/reports, GET /api/v1/admin/reports
+		RegisterModerationRoutes(r, moderation, jwtSecret, sellers.RequireActive)
 	})
 
 	// Return the fully configured router

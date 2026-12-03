@@ -162,6 +162,14 @@ func (r *MessagingRepository) ListForUser(ctx context.Context, userID, role stri
 		from messaging.conversations c
 		inner join messaging.conversation_participants p
 			on p.conversation_id = c.id and p.user_id = $1 and p.role = $2
+		-- A chat with someone the viewer blocked leaves their inbox.
+		where not exists (
+			select 1
+			from messaging.conversation_participants op
+			join moderation.blocks b
+			  on b.blocker_type = $2 and b.blocker_id = p.user_id
+			 and b.blocked_type = op.role and b.blocked_id = op.user_id::text
+			where op.conversation_id = c.id and op.user_id <> p.user_id)
 		order by coalesce(c.last_message_at, c.created_at) desc`, userID, role)
 	if err != nil {
 		return nil, err

@@ -270,6 +270,13 @@ func main() {
 	customerHandler := handlers.NewCustomerHandler(customerService) // create a new customer handler
 	orderHandler := handlers.NewOrderHandler(orderService)
 	marketplaceService := services.NewMarketplaceService(sellers, products)
+	// Reporting and blocking: a customer's blocks hide that person's posts
+	// and shops from them and stop chat both ways; every report and block
+	// emails the admins so it is acted on within 24 hours.
+	moderationService := services.NewModerationService(repository.NewModerationRepository(pool), emailService, cfg.AppWebURL)
+	marketplaceService.UseBlocks(moderationService)
+	messagingService.UseBlocks(moderationService)
+	moderationHandler := handlers.NewModerationHandler(moderationService)
 	shopsHandler := handlers.NewShopsHandler(marketplaceService)
 	sellerHandler := handlers.NewSellerHandler(sellerService) // create a new seller handler
 	sellerOrderHandler := handlers.NewSellerOrderHandler(orderService)
@@ -321,7 +328,7 @@ func main() {
 	}
 
 	routes.AllowOrigins(cfg.CORSAllowedOrigins)
-	router := routes.New(authHandler, adminHandler, countryHandler, countryCapabilityHandler, customerHandler, orderHandler, shopsHandler, sellerHandler, sellerOrderHandler, productHandler, reelHandler, reelSocialHandler, productReviewHandler, messagingHandler, gameHandler, competitionHandler, gameEntriesHandler, mediaHandler, placesHandler, shippingHandler, availabilityHandler, pushHandler, socialAuthHandler, loginCodeHandler, giftReviewHandler, emailChangeHandler, sellerEmailChangeHandler, stripeHandler, freeGiftHandler, competitionPointsHandler, cfg.JWTSecret)
+	router := routes.New(authHandler, adminHandler, countryHandler, countryCapabilityHandler, customerHandler, orderHandler, shopsHandler, sellerHandler, sellerOrderHandler, productHandler, reelHandler, reelSocialHandler, productReviewHandler, messagingHandler, gameHandler, competitionHandler, gameEntriesHandler, mediaHandler, placesHandler, shippingHandler, availabilityHandler, pushHandler, socialAuthHandler, loginCodeHandler, giftReviewHandler, emailChangeHandler, sellerEmailChangeHandler, stripeHandler, freeGiftHandler, competitionPointsHandler, moderationHandler, cfg.JWTSecret)
 
 	addr := ":" + cfg.AppPort                                      // create a new address for the server
 	fmt.Printf("✅ Database connected: %s\n", cfg.DBName)           // print the database name

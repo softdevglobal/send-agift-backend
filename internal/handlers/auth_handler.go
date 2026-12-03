@@ -87,6 +87,8 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 			utils.Error(w, http.StatusForbidden, services.ErrSellerEmailUnconfirmed.Error())
 		case errors.Is(err, services.ErrSellerSuspended):
 			utils.Error(w, http.StatusForbidden, services.ErrSellerSuspended.Error())
+		case errors.Is(err, services.ErrCustomerSuspended):
+			utils.Error(w, http.StatusForbidden, services.ErrCustomerSuspended.Error())
 		default:
 			utils.Error(w, http.StatusInternalServerError, "login failed")
 		}

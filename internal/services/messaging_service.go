@@ -37,6 +37,59 @@ type MessagingService struct {
 	admins    *repository.AdminRepository     // finds an active admin to route new support tickets to
 	s3        *S3Service                      // public URLs for uploaded chat files
 	bucket    string                          // S3 bucket name stamped onto media_assets
+	blocks    ChatBlocks                      // who blocked whom; nil turns the check off
+}
+
+// ErrChatBlocked: one person in the chat blocked the other, so nothing more
+// can be sent until they unblock.
+var ErrChatBlocked = errors.New("chat blocked")
+
+// ChatBlocks tells when people in a chat have blocked each other.
+type ChatBlocks interface {
+	ChatBlocked(ctx context.Context, conversationID, senderID uuid.UUID, senderRole string) (bool, error)
+	PairBlocked(ctx context.Context, aType string, aID uuid.UUID, bType string, bID uuid.UUID) (bool, error)
+}
+
+// UseBlocks turns on blocking: a blocked person cannot message the person
+// who blocked them, nor the other way round.
+func (s *MessagingService) UseBlocks(b ChatBlocks) { s.blocks = b }
+
+// checkSend refuses a message with offensive language, or into a chat where
+// the sender and the other person blocked each other. Support staff are
+// never filtered or blocked.
+func (s *MessagingService) checkSend(ctx context.Context, conversationID, senderID uuid.UUID, role, body string) error {
+	if role != "customer" && role != "seller" {
+		return nil
+	}
+	if err := checkText(&body); err != nil {
+		return err
+	}
+	if s.blocks == nil {
+		return nil
+	}
+	blocked, err := s.blocks.ChatBlocked(ctx, conversationID, senderID, role)
+	if err != nil {
+		return err
+	}
+	if blocked {
+		return ErrChatBlocked
+	}
+	return nil
+}
+
+// pairBlocked is checked before a new customer–seller chat is opened.
+func (s *MessagingService) pairBlocked(ctx context.Context, customerID, sellerID uuid.UUID) error {
+	if s.blocks == nil {
+		return nil
+	}
+	blocked, err := s.blocks.PairBlocked(ctx, "customer", customerID, "seller", sellerID)
+	if err != nil {
+		return err
+	}
+	if blocked {
+		return ErrChatBlocked
+	}
+	return nil
 }
 
 // NewMessagingService wires all required repositories into a new service instance (standard DI constructor)
@@ -172,6 +225,10 @@ func (s *MessagingService) startProductInquiry(ctx context.Context, userID, role
 		return nil, ErrInvalidConversation
 	}
 
+	if err := s.pairBlocked(ctx, customerUUID, sellerUUID); err != nil {
+		return nil, err
+	}
+
 	// Build the new conversation row matching the product_inquiry shape required by the DB CHECK constraint
 	conv := &models.Conversation{
 		Type:            "product_inquiry",
@@ -280,6 +337,10 @@ func (s *MessagingService) startOrderChat(ctx context.Context, userID, role stri
 	shopID := item.ShopID
 	orderID := item.OrderID
 	orderItemID := item.ID
+
+	if err := s.pairBlocked(ctx, customerID, item.SellerID); err != nil {
+		return nil, err
+	}
 
 	conv := &models.Conversation{
 		Type:            "order",
@@ -564,6 +625,9 @@ func (s *MessagingService) maybeFirstMessage(
 	if text == "" && len(attachments) == 0 {
 		return nil
 	}
+	if err := s.checkSend(ctx, conversationID, senderID, senderRole, text); err != nil {
+		return err
+	}
 	assets, err := s.buildChatAssets(senderID, senderRole, attachments)
 	if err != nil {
 		return err
@@ -726,6 +790,9 @@ func (s *MessagingService) SendMessage(ctx context.Context, userID, role, conver
 	senderID, err := uuid.Parse(userID)
 	if err != nil {
 		return nil, ErrInvalidConversation
+	}
+	if err := s.checkSend(ctx, conv.ID, senderID, role, body); err != nil {
+		return nil, err
 	}
 	assets, err := s.buildChatAssets(senderID, role, in.Attachments)
 	if err != nil {
